@@ -1,0 +1,42 @@
+$schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
+experiment_name: pbc-imerg-terciles
+
+# Computes a fixed climatology of IMERG weekly precipitation terciles, one pair per
+# calendar day, from IMERG data 1998-01-01 to 2020-12-31, with
+# src/data/datasets/imerg-terciles.py. Submit from the repo root with
+#
+#   make create-job file=azureml/imerg_terciles.yaml datastore=italynorthdata \
+#     path=postprocessing/imerg-fr/0p25/weekly/terciles
+#
+# which copies src/ into the code folder below and sets the output path; the store is
+# written there as imerg-terciles-1998-2020.zarr. italynorthdata is the `data`
+# container of the italynorthdata storage account.
+code: /tmp/pbc_cumulus/azureml-job-context/
+
+# save_data writes to ./data/<id>.zarr, so ./data points at the output mount.
+# ttictoc is needed by src/utils/timing.py and is not in the e2e-ef-core image.
+command: >-
+  uv pip install ttictoc python-dateutil
+  && ln -s ${{outputs.azureml}} data
+  && PYTHONPATH=src python src/data/datasets/imerg-terciles.py
+  ${{inputs.imerg_weekly}}/total_precipitation_7d_acc.zarr
+  imerg-terciles-1998-2020 1998-01-01 2020-12-31
+
+# Standard_NC24ads_A100_v4: 24 cores, 220 GiB RAM, low priority (can be pre-empted),
+# same region as the italynorthdata datastore. The script uses only the CPUs and RAM.
+compute: azureml:A100x1-LP-Italy
+
+# Shared environment from end-to-end-forecasting (xarray, zarr, dask, pandas).
+environment: azureml:e2e-ef-core@latest
+
+inputs:
+  imerg_weekly:
+    type: uri_folder
+    mode: ro_mount
+    path: azureml://datastores/italynorthdata/paths/postprocessing/imerg-fr/0p25/weekly
+
+# The output path is set by `make create-job` from datastore= and path=.
+outputs:
+  azureml:
+    type: uri_folder
+    mode: rw_mount
