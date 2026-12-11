@@ -15,26 +15,27 @@
 # ---
 
 # %%
-# Generate and save climatological terciles from IMERG 0.25 degree weekly precipitation
+# Generate and save a fixed climatology of terciles from IMERG 0.25 degree weekly precipitation
 #
-# Uses the same 20-year climatology method as AI_WQ_package's complete_20yr_quintiles
-# (and era5-percentiles.py): for each target date, pool the previous 20 years at day
-# offsets of -4, -2, 0, +2, +4 and take quantiles over that pool. AI_WQ_package's
-# function only produces quintiles, so it is modified here for terciles.
+# For each calendar day (month-day), pools that day and the days 2 and 4 either side
+# (as in AI_WQ_package's complete_20yr_quintiles and era5-percentiles.py) from every
+# year of the input period, and takes the 1/3 and 2/3 quantiles of the pool. Unlike
+# the ERA5 quintiles, which use a rolling 20 years before each date, the thresholds
+# are the same for every year, so they can be used for any date.
 #
 # Args:
 #     input_path (str): Path to the IMERG 7-day accumulated precipitation zarr store;
 #       defaults to DEFAULT_INPUT_PATH below.
 #     output_id (str): Identifier of the output dataset, saved by save_data to
 #       <data_dir>/<output_id>.zarr; defaults to "imerg-terciles".
-#     start_date, end_date (str, YYYY-MM-DD): Optional range of input data to use;
-#       defaults to all of it. Terciles come out for dates from about 20 years after
-#       start_date to about a year after end_date.
+#     start_date, end_date (str, YYYY-MM-DD): Climatology period; defaults to all the input.
 #
 # Example usage: python src/data/datasets/imerg-terciles.py
 # Example usage: python src/data/datasets/imerg-terciles.py <input_path> imerg-terciles-1998-2020 1998-01-01 2020-12-31
-# Output: variable total_precipitation_7d_acc with dims (quantile, time, latitude, longitude), quantile = [1/3, 2/3],
-#   latitude and longitude sorted ascending, longitude in [0, 360) to match ERA5.
+# Output: variable total_precipitation_7d_acc with dims (quantile, time, latitude, longitude),
+#   quantile = [1/3, 2/3], and one time per calendar day (366), dated in the leap year 2000.
+#   Look up a date by its month and day, e.g. terciles.sel(time=to_clim_time(dates)).
+#   Latitude and longitude sorted ascending, longitude in [0, 360) to match ERA5.
 import os
 from utils.notebook import isnotebook
 if isnotebook():
@@ -49,7 +50,6 @@ import sys
 import xarray as xr
 import numpy as np
 import pandas as pd
-from dateutil.relativedelta import relativedelta
 
 DEFAULT_INPUT_PATH = "/mnt/postprocessing/imerg-fr/0p25/weekly/total_precipitation_7d_acc.zarr"
 DEFAULT_OUTPUT_ID = "imerg-terciles"
@@ -86,54 +86,69 @@ def standardise_imerg(ds):
     return da.sortby(["time", "latitude", "longitude"]).transpose("time", "latitude", "longitude")
 
 
-def complete_20yr_quantiles(da, quantiles, date_window=[-4, -2, 0, 2, 4]):
-    '''20-year climatological quantiles of weekly-aggregated data.
-    Adapted from complete_20yr_percentiles in era5-percentiles.py.
+CLIM_YEAR = 2000  # Leap year used to date the climatology's calendar days
 
-    Daily input gives daily output; coarser input (e.g. weekly) gives output at its own
-    timesteps, matching each sampled date to the nearest timestep.
+
+def to_clim_time(dates):
+    '''Map dates to the climatology's time coordinate (same month and day in CLIM_YEAR).'''
+    dates = pd.DatetimeIndex(pd.to_datetime(dates))
+    return pd.to_datetime({"year": CLIM_YEAR, "month": dates.month, "day": dates.day})
+
+
+def fixed_clim_quantiles(da, quantiles, date_window=[-4, -2, 0, 2, 4]):
+    '''Climatological quantiles for each calendar day, pooling all years of da.
+
+    For each month-day, takes the values on that day and at the date_window offsets in
+    every year, keeping only dates within da (so the first and last days of the period
+    contribute fewer values). 29 February uses 28 February as its centre in non-leap
+    years. For non-daily input, each pooled date is matched to the nearest timestep,
+    counting each timestep once.
 
     Args:
         da - DataArray with a time dimension, already aggregated to weekly totals.
         quantiles (list of float) - quantile levels, e.g. [1/3, 2/3].
-        date_window (list of int) - day offsets to sample around each date.
+        date_window (list of int) - day offsets to sample around each day.
 
-    Return: DataArray with dims (quantile, time, ...).'''
+    Return: DataArray with dims (quantile, time, ...), time = the 366 days of CLIM_YEAR.'''
     times = pd.DatetimeIndex(da["time"].values)
     step = pd.Series(times).diff().median()
     daily = step == pd.Timedelta(days=1)
     print(f"Input timestep: {step} ({'daily' if daily else 'non-daily: matching nearest timestep'})")
-
-    # First date with a full 20-year history (as in AI_WQ_package), and last date usable
-    first_clim_ts = times[0] + relativedelta(years=20) + relativedelta(days=float(date_window[-1]))
-    end_clim_ts = times[-1] + relativedelta(years=1) - relativedelta(days=float(date_window[-1]))
-    if daily:
-        target_dates = pd.date_range(first_clim_ts, end_clim_ts, freq="D")
-    else:
-        target_dates = times[(times >= first_clim_ts) & (times <= end_clim_ts)]
-    if len(target_dates) == 0:
-        raise ValueError(f"Data from {times[0]} to {times[-1]} is too short for a 20-year climatology")
-    print(f"Computing quantiles for {target_dates[0].date()} to {target_dates[-1].date()} ({len(target_dates)} dates)")
+    years = range(times[0].year, times[-1].year + 1)
+    clim_days = pd.date_range(f"{CLIM_YEAR}-01-01", f"{CLIM_YEAR}-12-31", freq="D")
+    print(f"Computing quantiles for {len(clim_days)} calendar days from {years[0]}-{years[-1]}")
 
     results = []
-    for date in target_dates:
-        if (date.day == 1 and date.month == 1) or date == target_dates[0]:
-            print(date.year)
-        pool_dates = [
-            date + relativedelta(years=year_change) + relativedelta(days=float(day_change))
-            for year_change in np.arange(-20, 0)
-            for day_change in date_window
-        ]
+    for clim_day in clim_days:
+        if clim_day.day == 1:
+            print(clim_day.strftime("%B"))
+        centres = []
+        for year in years:
+            try:
+                centres.append(pd.Timestamp(year, clim_day.month, clim_day.day))
+            except ValueError:  # 29 February in a non-leap year
+                centres.append(pd.Timestamp(year, 2, 28))
+        pool_dates = pd.DatetimeIndex(
+            [c + pd.Timedelta(days=offset) for c in centres for offset in date_window]
+        )
+        pool_dates = pool_dates[(pool_dates >= times[0] - step / 2) & (pool_dates <= times[-1] + step / 2)]
         if daily:
-            pool = da.sel(time=pool_dates)
+            pool = da.sel(time=pool_dates[pool_dates.isin(times)])
         else:
             pool = da.sel(time=pool_dates, method="nearest", tolerance=step / 2)
             _, unique_idx = np.unique(pool["time"].values, return_index=True)
             pool = pool.isel(time=np.sort(unique_idx))
         q = pool.quantile(q=quantiles, dim="time").astype("float32")
-        results.append(q.assign_coords(time=date))
+        results.append(q.assign_coords(time=clim_day))
 
-    return xr.concat(results, dim="time").transpose("quantile", "time", ...)
+    out = xr.concat(results, dim="time").transpose("quantile", "time", ...)
+    out.attrs.update(
+        description="Fixed climatological quantiles for each calendar day; time is dated in "
+                    f"{CLIM_YEAR} and only its month and day are meaningful",
+        climatology_period=f"{times[0].date()} to {times[-1].date()}",
+        date_window_days=str(list(date_window)),
+    )
+    return out
 
 
 # %%
@@ -149,7 +164,7 @@ if n_nan_steps:
 # %%
 # Compute climatological terciles
 print("Computing climatological terciles...")
-imerg_terciles = complete_20yr_quantiles(imerg, TERCILES)
+imerg_terciles = fixed_clim_quantiles(imerg, TERCILES)
 del imerg
 
 # %%

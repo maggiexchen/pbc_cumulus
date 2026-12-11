@@ -1,9 +1,9 @@
 $schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
 experiment_name: pbc-imerg-terciles
 
-# Computes rolling 20-year climatological terciles of IMERG weekly precipitation with
-# src/data/datasets/imerg-terciles.py, from IMERG data 1998-01-01 to 2020-12-31
-# (terciles for about 2018-01 to 2021-12). Submit from the repo root with
+# Computes a fixed climatology of IMERG weekly precipitation terciles, one pair per
+# calendar day, from IMERG data 1998-01-01 to 2020-12-31, with
+# src/data/datasets/imerg-terciles.py. Submit from the repo root with
 #
 #   make create-job file=azureml/imerg_terciles.yaml datastore=italynorthdata \
 #     path=postprocessing/imerg-fr/0p25/weekly/terciles
