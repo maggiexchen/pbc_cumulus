@@ -14,9 +14,10 @@ experiment_name: pbc-imerg-terciles
 code: /tmp/pbc_cumulus/azureml-job-context/
 
 # save_data writes to ./data/<id>.zarr, so ./data points at the output mount.
-# ttictoc is needed by src/utils/timing.py and is not in the e2e-ef-core image.
+# ttictoc (for src/utils/timing.py) and dask (for chunking and save_data's to_zarr)
+# are not in the e2e-ef-core image.
 command: >-
-  uv pip install ttictoc python-dateutil
+  uv pip install ttictoc "dask[array]"
   && ln -s ${{outputs.azureml}} data
   && PYTHONPATH=src python src/data/datasets/imerg-terciles.py
   ${{inputs.imerg_weekly}}/total_precipitation_7d_acc.zarr
