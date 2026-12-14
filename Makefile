@@ -18,6 +18,17 @@ login:
 	$(AZ) login --use-device-code
 	$(AZ) account set --subscription $(AZURE_SUBSCRIPTION_ID)
 
+# Register the pbc-cumulus environment (a new version each time the conda file changes).
+.PHONY: create-environment
+create-environment: env-file=azureml/environment.yaml
+create-environment:
+	$(AZ) ml environment create \
+		--file $(env-file) \
+		--subscription $(AZURE_SUBSCRIPTION_ID) \
+		--resource-group $(RESOURCE_GROUP) \
+		--workspace-name $(WORKSPACE) \
+		--query "{name:name,version:version}" --output tsv
+
 # Copy a clean snapshot of src/ to upload with the job (no venvs, data or caches).
 .PHONY: isolate-code-azureml
 isolate-code-azureml: tmp-root=/tmp/pbc_cumulus

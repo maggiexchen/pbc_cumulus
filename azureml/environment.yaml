@@ -1,0 +1,8 @@
+$schema: https://azuremlschemas.azureedge.net/latest/environment.schema.json
+name: pbc-cumulus
+description: pbc_cumulus aiwqd conda environment (src/setup/environment-aiwqd.yml) on an Azure ML Ubuntu base image.
+
+# Register (Azure ML builds the image on first use) with
+#   make create-environment
+image: mcr.microsoft.com/azureml/openmpi4.1.0-ubuntu22.04:latest
+conda_file: ../src/setup/environment-aiwqd.yml
