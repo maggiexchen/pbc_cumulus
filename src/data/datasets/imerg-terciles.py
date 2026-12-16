@@ -52,15 +52,14 @@ if isnotebook():
     get_ipython().run_line_magic('autoreload', '2')
 from utils.data_io import save_data
 from utils.climatology import CLIM_YEAR
+from utils.imerg import DEFAULT_INPUT_PATH, standardise_imerg
 import sys
 import xarray as xr
 import numpy as np
 import pandas as pd
 
-DEFAULT_INPUT_PATH = "/mnt/postprocessing/imerg-fr/0p25/weekly/total_precipitation_7d_acc.zarr"
 DEFAULT_OUTPUT_ID = "imerg-terciles"
 TERCILES = [1 / 3, 2 / 3]
-VAR_NAME = "total_precipitation_7d_acc"
 
 # %%
 # Parse arguments
@@ -69,27 +68,6 @@ output_id = sys.argv[2] if len(sys.argv) > 2 and not isnotebook() else DEFAULT_O
 start_date = sys.argv[3] if len(sys.argv) > 3 and not isnotebook() else None
 end_date = sys.argv[4] if len(sys.argv) > 4 and not isnotebook() else None
 print(f"Generating IMERG terciles from {input_path} ({start_date or 'start'} to {end_date or 'end'}); output id {output_id}")
-
-
-def standardise_imerg(ds):
-    '''Return the VAR_NAME DataArray with dims time, latitude, longitude,
-    longitude in [0, 360) and all dims sorted ascending, as in the ERA5 datasets.'''
-    da = ds[VAR_NAME]
-    print(f"Using variable '{VAR_NAME}' (units: {da.attrs.get('units', 'unknown')})")
-
-    # Standardise coordinate names
-    rename = {"lat": "latitude", "lon": "longitude", "valid_time": "time"}
-    da = da.rename({k: v for k, v in rename.items() if k in da.dims or k in da.coords})
-    missing = {"time", "latitude", "longitude"} - set(da.dims)
-    if missing:
-        raise ValueError(f"Missing dimensions {missing}; dimensions are {da.dims}")
-    extra = set(da.dims) - {"time", "latitude", "longitude"}
-    if extra:
-        raise ValueError(f"Unexpected dimensions {extra}; select or squeeze them first")
-
-    # Longitude to [0, 360) to match ERA5
-    da = da.assign_coords(longitude=da["longitude"] % 360)
-    return da.sortby(["time", "latitude", "longitude"]).transpose("time", "latitude", "longitude")
 
 
 def fixed_clim_quantiles(da, quantiles, date_window=[-4, -2, 0, 2, 4]):
@@ -169,6 +147,10 @@ del imerg
 # %%
 # Chunk by quantile and latitude; leave other dimensions unchunked
 imerg_terciles = imerg_terciles.to_dataset().chunk({"quantile": 1, "latitude": 1, "longitude": -1, "time": -1})
+# Drop the encoding inherited from the input (a zarr v2 store with a Blosc compressor),
+# which zarr 3 rejects when writing a v3 store
+for var in imerg_terciles.variables.values():
+    var.encoding = {}
 
 # %%
 # Save the terciles dataset
