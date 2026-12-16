@@ -148,8 +148,9 @@ def save_to_zarr(
 
     except Exception as e:
         logger.error(f"Failed to save dataset to {store_path}: {e}", exc_info=True)
-        # Consider cleanup if needed, e.g., removing a partially written store on error?
-        # This can be complex, might be better to leave it for manual inspection.
+        # Re-raise so a failed save stops the job instead of leaving a partial store
+        # behind a job that looks successful. The partial store is left for inspection.
+        raise
 
 def save_to_netcdf(
     ds: xr.Dataset,
