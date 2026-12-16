@@ -20,9 +20,9 @@ command: >-
   ${{inputs.imerg_weekly}}/total_precipitation_7d_acc.zarr
   imerg-terciles-1998-2020 1998-01-01 2020-12-31
 
-# Standard_NC24ads_A100_v4: 24 cores, 220 GiB RAM, low priority (can be pre-empted),
-# same region as the italynorthdata datastore. The script uses only the CPUs and RAM.
-compute: azureml:A100x1-LP-Italy
+# D32a_v4: 32 cores, 128 GiB RAM, dedicated (not pre-empted), same region as the
+# italynorthdata datastore. 1998-2020 loads as about 35 GB of float32.
+compute: azureml:D32a-v4-Italy
 
 # pbc_cumulus's aiwqd environment, registered from azureml/environment.yaml.
 environment: azureml:pbc-cumulus@latest
