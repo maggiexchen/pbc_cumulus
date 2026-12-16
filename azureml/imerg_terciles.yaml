@@ -1,0 +1,40 @@
+$schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
+experiment_name: pbc-imerg-terciles
+
+# Computes a fixed climatology of IMERG weekly precipitation terciles, one pair per
+# calendar day, from IMERG data 1998-01-01 to 2020-12-31, with
+# src/data/datasets/imerg-terciles.py. Submit from the repo root with
+#
+#   make create-job file=azureml/imerg_terciles.yaml datastore=italynorthdata \
+#     path=postprocessing/imerg-fr/0p25/weekly/terciles
+#
+# which copies src/ into the code folder below and sets the output path; the store is
+# written there as imerg-terciles-1998-2020.zarr. italynorthdata is the `data`
+# container of the italynorthdata storage account.
+code: /tmp/pbc_cumulus/azureml-job-context/
+
+# save_data writes to ./data/<id>.zarr, so ./data points at the output mount.
+command: >-
+  ln -s ${{outputs.azureml}} data
+  && PYTHONPATH=src python src/data/datasets/imerg-terciles.py
+  ${{inputs.imerg_weekly}}/total_precipitation_7d_acc.zarr
+  imerg-terciles-1998-2020 1998-01-01 2020-12-31
+
+# Standard_NC24ads_A100_v4: 24 cores, 220 GiB RAM, low priority (can be pre-empted),
+# same region as the italynorthdata datastore. The script uses only the CPUs and RAM.
+compute: azureml:A100x1-LP-Italy
+
+# pbc_cumulus's aiwqd environment, registered from azureml/environment.yaml.
+environment: azureml:pbc-cumulus@latest
+
+inputs:
+  imerg_weekly:
+    type: uri_folder
+    mode: ro_mount
+    path: azureml://datastores/italynorthdata/paths/postprocessing/imerg-fr/0p25/weekly
+
+# The output path is set by `make create-job` from datastore= and path=.
+outputs:
+  azureml:
+    type: uri_folder
+    mode: rw_mount
