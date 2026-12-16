@@ -34,8 +34,13 @@
 # Example usage: python src/data/datasets/imerg-terciles.py <input_path> imerg-terciles-1998-2020 1998-01-01 2020-12-31
 # Output: variable total_precipitation_7d_acc with dims (quantile, time, latitude, longitude),
 #   quantile = [1/3, 2/3], and one time per calendar day (366), dated in the leap year 2000.
-#   Look up a date by its month and day, e.g. terciles.sel(time=to_clim_time(dates)).
+#   Look up a date by its month and day, e.g. terciles.sel(time=to_clim_time(dates)),
+#   with to_clim_time from utils.climatology.
 #   Latitude and longitude sorted ascending, longitude in [0, 360) to match ERA5.
+#
+# Dates are end of week: like the input's valid_time, each time labels the 7 days that
+#   end at its midnight (UTC), so week start = time - 7 days. For example 01-08 holds the
+#   terciles of 1-7 January totals. The ERA5 datasets label weeks by their start instead.
 import os
 from utils.notebook import isnotebook
 if isnotebook():
@@ -46,6 +51,7 @@ if isnotebook():
     get_ipython().run_line_magic('load_ext', 'autoreload')
     get_ipython().run_line_magic('autoreload', '2')
 from utils.data_io import save_data
+from utils.climatology import CLIM_YEAR
 import sys
 import xarray as xr
 import numpy as np
@@ -84,15 +90,6 @@ def standardise_imerg(ds):
     # Longitude to [0, 360) to match ERA5
     da = da.assign_coords(longitude=da["longitude"] % 360)
     return da.sortby(["time", "latitude", "longitude"]).transpose("time", "latitude", "longitude")
-
-
-CLIM_YEAR = 2000  # Leap year used to date the climatology's calendar days
-
-
-def to_clim_time(dates):
-    '''Map dates to the climatology's time coordinate (same month and day in CLIM_YEAR).'''
-    dates = pd.DatetimeIndex(pd.to_datetime(dates))
-    return pd.to_datetime({"year": CLIM_YEAR, "month": dates.month, "day": dates.day})
 
 
 def fixed_clim_quantiles(da, quantiles, date_window=[-4, -2, 0, 2, 4]):
@@ -145,6 +142,8 @@ def fixed_clim_quantiles(da, quantiles, date_window=[-4, -2, 0, 2, 4]):
     out.attrs.update(
         description="Fixed climatological quantiles for each calendar day; time is dated in "
                     f"{CLIM_YEAR} and only its month and day are meaningful",
+        time_convention="end of week: time labels the 7 days ending at its midnight (UTC), "
+                        "so week start = time - 7 days",
         climatology_period=f"{times[0].date()} to {times[-1].date()}",
         date_window_days=str(list(date_window)),
     )
