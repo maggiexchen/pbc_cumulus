@@ -133,6 +133,8 @@ def get_first_year(data_id):
         return 1999 # quintiles data begins 20 years after original data
     if data_id.startswith("era5"):
         return 1979
+    if data_id.startswith("imerg"):
+        return 2001 # IMERG terciles and tercile indicators begin in 2001
     raise ValueError("Unrecognized data_id "+data_id)
 
 
@@ -361,12 +363,11 @@ def get_deadline_delta(target_horizon):
 
     Args:
        target_horizon: "19" or "26" indicating whether target period is
-          days 19-25 or days 26-32
+          days 19-25 or days 26-32, or "15" or "22" for the Cumulus weeks 3
+          and 4 (days 15-21 and 22-28)
     """
-    if target_horizon == "19":
-        deadline_delta = 18
-    elif target_horizon == "26":
-        deadline_delta = 25
+    if target_horizon in ("15", "19", "22", "26"):
+        deadline_delta = int(target_horizon) - 1
     else:
         raise ValueError("Unrecognized target_horizon "+target_horizon)
     return deadline_delta

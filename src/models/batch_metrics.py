@@ -158,7 +158,7 @@ from filelock import FileLock
 from argparse import ArgumentParser
 import xarray as xr
 from pathlib import Path
-from models.utils.data_utils import get_measurement_variable
+from models.utils.data_utils import get_measurement_variable, use_lsmask
 from models.utils.eval_util import get_target_dates, mean_rmse_to_score, get_task_metrics_dir, get_region_bounding_box, subset_region
 from models.utils.models_util import get_task_forecast_dir, get_selected_submodel_name
 from utils.data_io import load_data, save_to_zarr
@@ -272,7 +272,7 @@ if __name__ == "__main__":
     # Load ground truth data
     tic()
     if gt_id.endswith("tas") or gt_id.endswith("pr"):
-        gt_ds = load_data(gt_id, lsmask=True)
+        gt_ds = load_data(gt_id, lsmask=use_lsmask(gt_id))
     elif gt_id.endswith("mslp"): 
         gt_ds = load_data(gt_id, lsmask=False)
     else:
@@ -290,7 +290,9 @@ if __name__ == "__main__":
     target_date_objs = [d for d in target_date_objs if d in available_dates]
 
     # If target variable is precipitation, load in quintiles
-    if gt_id.endswith("pr"):
+    # (IMERG tercile indicators are already NaN where the cell is dry, so need no mask)
+    zero_quintile_masks = None
+    if gt_id.startswith("era5") and gt_id.endswith("pr"):
         printf("Computing zero quintiles mask")
         tic()
         quintiles = xr.open_dataset("data/era5-quintiles-pr.zarr", engine="zarr").load()
@@ -393,8 +395,8 @@ if __name__ == "__main__":
                 lats = gt_sel.latitude.values
                 base_weights = np.cos(np.deg2rad(np.abs(lats)))
                 base_weights = np.broadcast_to(base_weights[:, None], gt_sel.shape)
-            if gt_id.endswith("pr"): 
-                # For precipitation, weights change for every target date
+            if zero_quintile_masks is not None:
+                # For ERA5 precipitation, weights change for every target date
                 zero_quintile_mask = zero_quintile_masks.sel(time=np.datetime64(target_date_obj))
                 if region is not None:
                     zero_quintile_mask = subset_region(zero_quintile_mask, bbox)

@@ -78,6 +78,8 @@ Named args:
   --target_dates (-t): target dates for batch prediction
   --model_name (-mn): name of model to tune
   --submodel_name (-sn): (optional) name of submodel to project; if None, name model's selected submodel name will be used (default: None)
+  --num_levels (-q): number of CDF levels f1..fq to project together; 4 for ERA5 quintiles,
+    2 for IMERG terciles (Cumulus) (default: 4)
 '''
 
 # %%
@@ -119,6 +121,8 @@ if not isnotebook():
     parser.add_argument('--model_name', '-mn', default="perpp_ecmwf")
     parser.add_argument('--submodel_name', '-sn', default=None)                                                                                 
     parser.add_argument('--target_dates', '-t', default="std_test")
+    parser.add_argument('--num_levels', '-q', type=int, default=4,
+                        help="number of CDF levels f1..fq (4 for quintiles, 2 for terciles)")
     parser.add_argument('--overwrite', '-o', default=False, action='store_true',
                         help="overwrite existing prediction files")
     args = parser.parse_args()
@@ -129,6 +133,7 @@ if not isnotebook():
     model_name = args.model_name
     submodel_name = args.submodel_name
     target_dates = args.target_dates
+    num_levels = args.num_levels
     overwrite = args.overwrite
 else:
     # Otherwise, specify arguments interactively
@@ -137,6 +142,7 @@ else:
     model_name = "perpp_ecmwf" 
     submodel_name = "perpp_ecmwf-yearsall_marginNone_clim20"
     target_dates = "std_test" ###"20160101"
+    num_levels = 4
     overwrite = False
 
 if submodel_name is None:
@@ -186,7 +192,7 @@ for target_date in target_date_strs:
 
     printf(f"Loading predicted probabilities per quintile for target date {target_date}")
     tic()
-    for q in range(1, 5): 
+    for q in range(1, num_levels + 1): 
         # Process parameters
         target_variable = f'f{q}_{base_target_variable}'
         prob_id = f'{dataset}-{target_variable}_{horizon}'
@@ -212,13 +218,13 @@ for target_date in target_date_strs:
     toc()
 
     # If not all quintile predictions were found, skip to the next date
-    if len(f_preds) < 4:
-        printf(f"Only {len(f_preds)}/4 quintile files found for target date {target_date}. Skipping to next date.")
+    if len(f_preds) < num_levels:
+        printf(f"Only {len(f_preds)}/{num_levels} quantile files found for target date {target_date}. Skipping to next date.")
         continue
 
-    printf(f"Projecting into [0, 1]^4")
+    printf(f"Projecting into [0, 1]^{num_levels}")
     tic()
-    # Stack the predictions for each quintile; shape: (4, latitude, longitude);
+    # Stack the predictions for each level; shape: (num_levels, latitude, longitude);
     # will overwrite those predictions with their projections
     f_projs = np.clip(np.stack(f_preds, axis=0), 0, 1)
     toc()
@@ -241,7 +247,7 @@ for target_date in target_date_strs:
     # Save projected probabilities for each quintile separately
     printf(f"Saving projected probabilities for target date {target_date}")
     tic()
-    for q_idx, q in enumerate(range(1, 5)):
+    for q_idx, q in enumerate(range(1, num_levels + 1)):
         # Process parameters for this quintile
         target_variable = f'f{q}_{base_target_variable}'
         prob_id = f'{dataset}-{target_variable}_{horizon}'

@@ -1,0 +1,26 @@
+{
+  "f1_pr_15": {
+    "train_years": "all",
+    "margin_in_days": "None",
+    "equal": true,
+    "simplex": false
+  },
+  "f1_pr_22": {
+    "train_years": "all",
+    "margin_in_days": "None",
+    "equal": true,
+    "simplex": false
+  },
+  "f2_pr_15": {
+    "train_years": "all",
+    "margin_in_days": "None",
+    "equal": true,
+    "simplex": false
+  },
+  "f2_pr_22": {
+    "train_years": "all",
+    "margin_in_days": "None",
+    "equal": true,
+    "simplex": false
+  }
+}

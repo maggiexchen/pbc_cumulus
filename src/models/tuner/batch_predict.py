@@ -64,7 +64,7 @@ import pandas as pd
 import numpy as np
 import shutil
 from datetime import datetime
-from models.utils.data_utils import get_measurement_variable
+from models.utils.data_utils import get_measurement_variable, use_lsmask
 from models.utils.general_util import printf, make_directories, tic, toc
 from models.utils.models_util import (start_logger, log_params)
 from models.utils.eval_util import get_target_dates
@@ -187,7 +187,7 @@ if __name__ == "__main__":
     # Load ground truth data
     # tic()
     if gt_id.endswith("tas") or gt_id.endswith("pr"):
-        gt_ds = load_data(gt_id, lsmask=True)
+        gt_ds = load_data(gt_id, lsmask=use_lsmask(gt_id))
     elif gt_id.endswith("mslp"): 
         gt_ds = load_data(gt_id, lsmask=False)
     else:

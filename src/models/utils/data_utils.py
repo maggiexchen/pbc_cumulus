@@ -250,6 +250,13 @@ def get_measurement_variable(gt_id, shift=None):
         raise ValueError("Invalid gt_id " + gt_id)
 
 
+def use_lsmask(gt_id):
+    """Returns whether to apply data/lsmask.zarr for gt_id: not for IMERG (land and sea) or mslp."""
+    if gt_id.startswith("imerg") or gt_id.endswith("mslp"):
+        return False
+    return True
+
+
 def get_combined_data_filename(file_id, gt_id, target_horizon, sync=False, allow_write=False):
     """Return path to directory or file of interest.
 
