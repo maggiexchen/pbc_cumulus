@@ -22,7 +22,10 @@ def get_selected_submodel_name(gt_id, target_horizon):
 def get_submodel_name(fit_intercept=True, years=20, margin_in_days=None, 
                       days=1, loss="mse", first_lead=15, last_lead=15):
     """
-    Returns submodel name for a given setting of model parameters
+    Returns submodel name for a given setting of model parameters; leads 15 and 22
+    (the first days of weeks 3 and 4) appear as week3 and week4
     """
-    submodel_name = f"{MODEL_NAME}-debias{fit_intercept}_years{years}_margin{margin_in_days}_days{days}_leads{first_lead}-{last_lead}_loss{loss}"
+    first_week, last_week = (int(first_lead) - 1) // 7 + 1, (int(last_lead) - 1) // 7 + 1
+    week = f"week{first_week}" if first_week == last_week else f"week{first_week}-{last_week}"
+    submodel_name = f"{MODEL_NAME}-debias{fit_intercept}_years{years}_margin{margin_in_days}_days{days}_{week}_loss{loss}"
     return submodel_name
