@@ -51,16 +51,15 @@ if isnotebook():
     get_ipython().run_line_magic('load_ext', 'autoreload')
     get_ipython().run_line_magic('autoreload', '2')
 from utils.data_io import save_data
-from utils.climatology import CLIM_YEAR
+from utils.climatology import CLIM_YEAR, nan_quantile
+from utils.imerg import DEFAULT_INPUT_PATH, standardise_imerg
 import sys
 import xarray as xr
 import numpy as np
 import pandas as pd
 
-DEFAULT_INPUT_PATH = "/mnt/postprocessing/imerg-fr/0p25/weekly/total_precipitation_7d_acc.zarr"
 DEFAULT_OUTPUT_ID = "imerg-terciles"
 TERCILES = [1 / 3, 2 / 3]
-VAR_NAME = "total_precipitation_7d_acc"
 
 # %%
 # Parse arguments
@@ -69,27 +68,6 @@ output_id = sys.argv[2] if len(sys.argv) > 2 and not isnotebook() else DEFAULT_O
 start_date = sys.argv[3] if len(sys.argv) > 3 and not isnotebook() else None
 end_date = sys.argv[4] if len(sys.argv) > 4 and not isnotebook() else None
 print(f"Generating IMERG terciles from {input_path} ({start_date or 'start'} to {end_date or 'end'}); output id {output_id}")
-
-
-def standardise_imerg(ds):
-    '''Return the VAR_NAME DataArray with dims time, latitude, longitude,
-    longitude in [0, 360) and all dims sorted ascending, as in the ERA5 datasets.'''
-    da = ds[VAR_NAME]
-    print(f"Using variable '{VAR_NAME}' (units: {da.attrs.get('units', 'unknown')})")
-
-    # Standardise coordinate names
-    rename = {"lat": "latitude", "lon": "longitude", "valid_time": "time"}
-    da = da.rename({k: v for k, v in rename.items() if k in da.dims or k in da.coords})
-    missing = {"time", "latitude", "longitude"} - set(da.dims)
-    if missing:
-        raise ValueError(f"Missing dimensions {missing}; dimensions are {da.dims}")
-    extra = set(da.dims) - {"time", "latitude", "longitude"}
-    if extra:
-        raise ValueError(f"Unexpected dimensions {extra}; select or squeeze them first")
-
-    # Longitude to [0, 360) to match ERA5
-    da = da.assign_coords(longitude=da["longitude"] % 360)
-    return da.sortby(["time", "latitude", "longitude"]).transpose("time", "latitude", "longitude")
 
 
 def fixed_clim_quantiles(da, quantiles, date_window=[-4, -2, 0, 2, 4]):
@@ -115,8 +93,9 @@ def fixed_clim_quantiles(da, quantiles, date_window=[-4, -2, 0, 2, 4]):
     clim_days = pd.date_range(f"{CLIM_YEAR}-01-01", f"{CLIM_YEAR}-12-31", freq="D")
     print(f"Computing quantiles for {len(clim_days)} calendar days from {years[0]}-{years[-1]}")
 
-    results = []
-    for clim_day in clim_days:
+    values = da.values  # (time, latitude, longitude)
+    results = np.empty((len(quantiles), len(clim_days)) + values.shape[1:], dtype="float32")
+    for i, clim_day in enumerate(clim_days):
         if clim_day.day == 1:
             print(clim_day.strftime("%B"))
         centres = []
@@ -130,15 +109,22 @@ def fixed_clim_quantiles(da, quantiles, date_window=[-4, -2, 0, 2, 4]):
         )
         pool_dates = pool_dates[(pool_dates >= times[0] - step / 2) & (pool_dates <= times[-1] + step / 2)]
         if daily:
-            pool = da.sel(time=pool_dates[pool_dates.isin(times)])
+            idx = times.get_indexer(pool_dates)
         else:
-            pool = da.sel(time=pool_dates, method="nearest", tolerance=step / 2)
-            _, unique_idx = np.unique(pool["time"].values, return_index=True)
-            pool = pool.isel(time=np.sort(unique_idx))
-        q = pool.quantile(q=quantiles, dim="time").astype("float32")
-        results.append(q.assign_coords(time=clim_day))
+            idx = times.get_indexer(pool_dates, method="nearest", tolerance=step / 2)
+        idx = np.unique(idx[idx >= 0])  # each timestep once, in time order
+        if len(idx) == 0:  # no input near this day
+            print(f"Warning: no data for {clim_day:%m-%d}; its terciles are NaN")
+        results[:, i] = nan_quantile(values[idx], quantiles)
 
-    out = xr.concat(results, dim="time").transpose("quantile", "time", ...)
+    out = xr.DataArray(
+        results,
+        dims=("quantile", "time") + da.dims[1:],
+        coords={"quantile": list(quantiles), "time": clim_days,
+                **{dim: da[dim].values for dim in da.dims[1:]}},
+        name=da.name,
+        attrs={k: v for k, v in da.attrs.items() if k == "units"},
+    )
     out.attrs.update(
         description="Fixed climatological quantiles for each calendar day; time is dated in "
                     f"{CLIM_YEAR} and only its month and day are meaningful",
@@ -169,6 +155,9 @@ del imerg
 # %%
 # Chunk by quantile and latitude; leave other dimensions unchunked
 imerg_terciles = imerg_terciles.to_dataset().chunk({"quantile": 1, "latitude": 1, "longitude": -1, "time": -1})
+# Drop inherited zarr v2 encoding, which zarr 3 rejects
+for var in imerg_terciles.variables.values():
+    var.encoding = {}
 
 # %%
 # Save the terciles dataset
