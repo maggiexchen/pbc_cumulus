@@ -30,15 +30,17 @@ only where the total or the tercile is missing. Only weeks in both inputs are ke
 
 The totals and terciles are not floored or masked, so the indicators can be reproduced from the
 IMERG data as it is. Dry cells are handled in the scoring mask instead. As a diagnostic, the
-script prints the share of cell-weeks with dry terciles (exactly 0, or below DRY_W mm per week),
-which helps choose the weekly threshold W for that mask.
+script saves the share of cell-weeks with dry terciles (exactly 0, or below DRY_W mm per week)
+to data/imerg-dry-stats_pr.json, which helps choose the weekly threshold W for that mask.
 
 Example usage:
   python src/data/datasets/imerg-cdf.py
 """
+import json
+import os
 import xarray as xr
 import numpy as np
-from utils.data_io import load_data, save_data
+from utils.data_io import DATA_DIR, load_data, save_data
 from utils.timing import tic, toc
 
 MEASUREMENT = "pr"
@@ -63,17 +65,29 @@ var_terciles = terciles[MEASUREMENT].sel(time=common_times)
 xr.align(var_imerg, var_terciles.isel(quantile=0, drop=True), join="exact")
 
 # %%
-# Diagnostic only (nothing is masked): shares of cell-weeks with dry terciles
+# Diagnostic only (nothing is masked): save the shares of cell-weeks with dry terciles
 lower = var_terciles.isel(quantile=0, drop=True).load()
 upper = var_terciles.isel(quantile=-1, drop=True).load()
 valid = lower.notnull() & upper.notnull()
 def share(cond):
-    return 100 * float(cond.where(valid).mean())
-print("Dry shares of cell-weeks:")
-print(f"  both terciles = 0:              {share((lower == 0) & (upper == 0)):.1f}%")
-print(f"  lower tercile = 0:              {share(lower == 0):.1f}%")
-print(f"  lower tercile in (0, {DRY_W}) mm:  {share((lower > 0) & (lower < DRY_W)):.1f}%")
-print(f"  upper tercile < {DRY_W} mm:         {share(upper < DRY_W):.1f}%")
+    return round(100 * float(cond.where(valid).mean()), 2)
+dry_stats = {
+    "description": "Percent of cell-weeks (where both terciles are present) with dry terciles; "
+                   "diagnostic only, nothing is masked in the indicators",
+    "dry_w_mm_per_week": DRY_W,
+    "first_week": str(common_times[0])[:10],
+    "last_week": str(common_times[-1])[:10],
+    "n_weeks": len(common_times),
+    "n_cell_weeks": int(valid.sum()),
+    "pct_both_terciles_eq_0": share((lower == 0) & (upper == 0)),
+    "pct_lower_tercile_eq_0": share(lower == 0),
+    "pct_lower_tercile_gt_0_lt_w": share((lower > 0) & (lower < DRY_W)),
+    "pct_upper_tercile_lt_w": share(upper < DRY_W),
+}
+stats_path = os.path.join(DATA_DIR, f"imerg-dry-stats_{MEASUREMENT}.json")
+with open(stats_path, "w") as f:
+    json.dump(dry_stats, f, indent=2)
+print(f"Saved dry-tercile stats to {stats_path}")
 del lower, upper, valid
 
 # %%
