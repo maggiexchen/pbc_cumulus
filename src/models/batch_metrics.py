@@ -289,14 +289,18 @@ if __name__ == "__main__":
     available_dates = set(pd.to_datetime(gt_ds['time'].values))
     target_date_objs = [d for d in target_date_objs if d in available_dates]
 
-    # If target variable is precipitation, load in quintiles
-    # (IMERG tercile indicators are already NaN where the cell is dry, so need no mask)
+    # For precipitation, zero weight where every quantile is 0 (ERA5 quintiles, IMERG terciles)
     zero_quintile_masks = None
-    if gt_id.startswith("era5") and gt_id.endswith("pr"):
-        printf("Computing zero quintiles mask")
+    quantiles_file = {"era5": "era5-quintiles-pr", "imerg": "imerg-terciles"}.get(dataset)
+    if gt_id.endswith("pr") and quantiles_file is not None:
+        printf(f"Computing zero quantiles mask from {quantiles_file}")
         tic()
-        quintiles = xr.open_dataset("data/era5-quintiles-pr.zarr", engine="zarr").load()
-        zero_quintile_masks = (quintiles['pr'] == 0).all(dim="quantile")
+        quantiles = xr.open_dataset(f"data/{quantiles_file}.zarr", engine="zarr")['pr']
+        if dataset == "imerg":
+            # Daily store; load only the target dates
+            mask_dates = [d for d in target_date_objs if d in set(pd.to_datetime(quantiles.time.values))]
+            quantiles = quantiles.sel(time=mask_dates)
+        zero_quintile_masks = (quantiles.load() == 0).all(dim="quantile")
         toc()
     
     # Create error dfs; populate start_date column with target_date_strs
@@ -396,7 +400,7 @@ if __name__ == "__main__":
                 base_weights = np.cos(np.deg2rad(np.abs(lats)))
                 base_weights = np.broadcast_to(base_weights[:, None], gt_sel.shape)
             if zero_quintile_masks is not None:
-                # For ERA5 precipitation, weights change for every target date
+                # For precipitation, weights change for every target date
                 zero_quintile_mask = zero_quintile_masks.sel(time=np.datetime64(target_date_obj))
                 if region is not None:
                     zero_quintile_mask = subset_region(zero_quintile_mask, bbox)
