@@ -17,7 +17,7 @@
 # %%
 """
 Generates CDF indicator datasets (f1, f2) by comparing IMERG weekly precipitation to the
-corresponding IMERG climatological terciles, as era5-cdf.py does for ERA5 and its quintiles.
+corresponding IMERG terciles, as era5-cdf.py does for ERA5 and its quintiles.
 Saves each CDF level as a separate Zarr file: imerg-f1_pr and imerg-f2_pr.
 
 Reads the PBC-ready copies made by imerg_pbc_ready.py (see CUMULUS.md):
@@ -25,15 +25,13 @@ Reads the PBC-ready copies made by imerg_pbc_ready.py (see CUMULUS.md):
   data/imerg-terciles.zarr  pr(time, quantile, latitude, longitude)
 Both are labelled by the first day of the week, like the ERA5 files, so the outputs are too.
 
-fk = 1 where the weekly total is below the k-th tercile, 0 where it is not, and NaN where the
-total or the tercile is missing. Only weeks in both inputs are kept.
+fk = 1 where the weekly total is strictly below the k-th tercile, 0 where it is not, and NaN
+only where the total or the tercile is missing. Only weeks in both inputs are kept.
 
-Dry threshold (DRY_THRESHOLD, mm per week):
-  - Totals and terciles below it count as dry and are set to 0 before comparing, so very
-    small totals, mostly noise in the satellite estimate, are not ranked against each other.
-    A dry week where the lower tercile is also dry therefore counts as normal, not below.
-  - Where the upper tercile is below it (at least two thirds of past weeks were dry), the
-    tercile categories are not meaningful: f1 and f2 are NaN for that cell and week.
+The totals and terciles are not floored or masked, so the indicators can be reproduced from the
+IMERG data as it is. Dry cells are handled in the scoring mask instead. As a diagnostic, the
+script prints the share of cell-weeks with dry terciles (exactly 0, or below DRY_W mm per week),
+which helps choose the weekly threshold W for that mask.
 
 Example usage:
   python src/data/datasets/imerg-cdf.py
@@ -44,7 +42,7 @@ from utils.data_io import load_data, save_data
 from utils.timing import tic, toc
 
 MEASUREMENT = "pr"
-DRY_THRESHOLD = 1.0  # mm per week; see the docstring
+DRY_W = 1.0  # mm per week; only for the dry-share diagnostic, see the docstring
 
 # %%
 # Load IMERG data and terciles
@@ -65,11 +63,18 @@ var_terciles = terciles[MEASUREMENT].sel(time=common_times)
 xr.align(var_imerg, var_terciles.isel(quantile=0, drop=True), join="exact")
 
 # %%
-# Apply the dry threshold: dry totals become 0, and cells whose upper tercile is dry are masked
-dry_mask = (var_terciles.isel(quantile=-1, drop=True) < DRY_THRESHOLD).load()
-print(f"Dry threshold {DRY_THRESHOLD} mm/week: masking {100 * float(dry_mask.mean()):.1f}% of cell-weeks "
-      "where the upper tercile is below it")
-var_imerg = var_imerg.where(~(var_imerg < DRY_THRESHOLD), 0)
+# Diagnostic only (nothing is masked): shares of cell-weeks with dry terciles
+lower = var_terciles.isel(quantile=0, drop=True).load()
+upper = var_terciles.isel(quantile=-1, drop=True).load()
+valid = lower.notnull() & upper.notnull()
+def share(cond):
+    return 100 * float(cond.where(valid).mean())
+print("Dry shares of cell-weeks:")
+print(f"  both terciles = 0:              {share((lower == 0) & (upper == 0)):.1f}%")
+print(f"  lower tercile = 0:              {share(lower == 0):.1f}%")
+print(f"  lower tercile in (0, {DRY_W}) mm:  {share((lower > 0) & (lower < DRY_W)):.1f}%")
+print(f"  upper tercile < {DRY_W} mm:         {share(upper < DRY_W):.1f}%")
+del lower, upper, valid
 
 # %%
 # Compare each week to each tercile, then save each indicator
@@ -78,17 +83,14 @@ for i, label in enumerate(cdf_levels):
     print(f"Computing {label}...")
     tic()
     tercile = var_terciles.isel(quantile=i, drop=True).load()
-    tercile = tercile.where(~(tercile < DRY_THRESHOLD), 0)
     fk = (var_imerg < tercile).astype("float32")
-    fk = fk.where(var_imerg.notnull() & tercile.notnull() & ~dry_mask)
+    fk = fk.where(var_imerg.notnull() & tercile.notnull())
     toc()
 
     ds = xr.Dataset({label: fk})
     ds.attrs.update(
-        description=f"1 where the IMERG weekly total is below tercile {i + 1}, "
-                    "0 where it is not, NaN where either is missing or the cell is dry",
-        dry_threshold=f"{DRY_THRESHOLD} mm per week: totals and terciles below it are set to 0, "
-                      "and cells whose upper tercile is below it are NaN",
+        description=f"1 where the IMERG weekly total is strictly below tercile {i + 1}, "
+                    "0 where it is not, NaN where either is missing; no dry floor or mask",
         time_convention=imerg.attrs.get("time_convention", "time = first day of the 7-day week"),
     )
     for var in ds.variables.values():
