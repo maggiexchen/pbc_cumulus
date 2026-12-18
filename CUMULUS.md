@@ -86,6 +86,8 @@ python src/models/pbc_cumulus/bulk_batch_predict.py imerg-f1_pr 15 -t std_cumulu
 
 The projector handles f1 and f2 together, so run it after both targets.
 
+IMERG is treated as arriving 1 day late (`get_measurement_lag`): IMERG Late is released about half a day after the fact, so models only see a week's IMERG 8 days after it starts, as in real time.
+
 ## Years
 
 - Test years: 2021–2024.

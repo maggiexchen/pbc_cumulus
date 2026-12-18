@@ -406,6 +406,9 @@ def get_measurement_lag(data_id):
         # Data arrives 4 days late, but this is offset by producing the forecast 2 days late
         # (e.g., producing the forecast on Saturday instead of Thursday)
         days_late = 2
+    elif data_id.startswith("imerg"):
+        # IMERG Late arrives about 0.5 day after the fact; 1 day mimics real time
+        days_late = 1
     return aggregation_days + days_late
 
 
