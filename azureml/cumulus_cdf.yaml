@@ -1,0 +1,33 @@
+$schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
+experiment_name: pbc-cumulus-cdf
+
+# Runs src/data/datasets/cumulus-cdf.py, writing cumulus-f{1,2}_pr.zarr to the PBC data
+# folder. Submit from the repo root with
+#
+#   make create-job file=azureml/cumulus_cdf.yaml datastore=italynorthdata \
+#     path=postprocessing/pbc/data
+# Re-submitting resumes after the last saved issuance date.
+code: /tmp/pbc_cumulus/azureml-job-context/
+
+# save_data and load_data use ./data/<id>.zarr, so ./data points at the PBC data folder.
+command: >-
+  ln -s ${{outputs.azureml}} data
+  && PYTHONPATH=src python src/data/datasets/cumulus-cdf.py
+  --input ${{inputs.cumulus_weekly}}/total_precipitation_7d_acc_imerg.zarr
+
+# Same region as the italynorthdata datastore. The script uses only the CPUs and RAM.
+compute: azureml:A100x1-LP-Italy
+
+environment: azureml:pbc-cumulus@latest
+
+inputs:
+  cumulus_weekly:
+    type: uri_folder
+    mode: ro_mount
+    path: azureml://datastores/italynorthdata/paths/postprocessing/gratis-czajkowski-era5/0p25/weekly
+
+# The output path is set by `make create-job` from datastore= and path=.
+outputs:
+  azureml:
+    type: uri_folder
+    mode: rw_mount

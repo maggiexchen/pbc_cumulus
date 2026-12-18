@@ -158,7 +158,7 @@ from filelock import FileLock
 from argparse import ArgumentParser
 import xarray as xr
 from pathlib import Path
-from models.utils.data_utils import get_measurement_variable
+from models.utils.data_utils import get_measurement_variable, use_lsmask
 from models.utils.eval_util import get_target_dates, mean_rmse_to_score, get_task_metrics_dir, get_region_bounding_box, subset_region
 from models.utils.models_util import get_task_forecast_dir, get_selected_submodel_name
 from utils.data_io import load_data, save_to_zarr
@@ -272,7 +272,7 @@ if __name__ == "__main__":
     # Load ground truth data
     tic()
     if gt_id.endswith("tas") or gt_id.endswith("pr"):
-        gt_ds = load_data(gt_id, lsmask=True)
+        gt_ds = load_data(gt_id, lsmask=use_lsmask(gt_id))
     elif gt_id.endswith("mslp"): 
         gt_ds = load_data(gt_id, lsmask=False)
     else:
@@ -289,12 +289,18 @@ if __name__ == "__main__":
     available_dates = set(pd.to_datetime(gt_ds['time'].values))
     target_date_objs = [d for d in target_date_objs if d in available_dates]
 
-    # If target variable is precipitation, load in quintiles
-    if gt_id.endswith("pr"):
-        printf("Computing zero quintiles mask")
+    # For precipitation, zero weight where every quantile is 0 (ERA5 quintiles, IMERG terciles)
+    zero_quintile_masks = None
+    quantiles_file = {"era5": "era5-quintiles-pr", "imerg": "imerg-terciles"}.get(dataset)
+    if gt_id.endswith("pr") and quantiles_file is not None:
+        printf(f"Computing zero quantiles mask from {quantiles_file}")
         tic()
-        quintiles = xr.open_dataset("data/era5-quintiles-pr.zarr", engine="zarr").load()
-        zero_quintile_masks = (quintiles['pr'] == 0).all(dim="quantile")
+        quantiles = xr.open_dataset(f"data/{quantiles_file}.zarr", engine="zarr")['pr']
+        if dataset == "imerg":
+            # Daily store; load only the target dates
+            mask_dates = [d for d in target_date_objs if d in set(pd.to_datetime(quantiles.time.values))]
+            quantiles = quantiles.sel(time=mask_dates)
+        zero_quintile_masks = (quantiles.load() == 0).all(dim="quantile")
         toc()
     
     # Create error dfs; populate start_date column with target_date_strs
@@ -393,7 +399,7 @@ if __name__ == "__main__":
                 lats = gt_sel.latitude.values
                 base_weights = np.cos(np.deg2rad(np.abs(lats)))
                 base_weights = np.broadcast_to(base_weights[:, None], gt_sel.shape)
-            if gt_id.endswith("pr"): 
+            if zero_quintile_masks is not None:
                 # For precipitation, weights change for every target date
                 zero_quintile_mask = zero_quintile_masks.sel(time=np.datetime64(target_date_obj))
                 if region is not None:

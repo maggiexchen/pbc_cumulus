@@ -1,0 +1,22 @@
+{
+  "f1_pr_15": {
+    "margin_in_days": "None",
+    "train_years": "all",
+    "clim_years": 20
+  },
+  "f1_pr_22": {
+    "margin_in_days": "None",
+    "train_years": "all",
+    "clim_years": 20
+  },
+  "f2_pr_15": {
+    "margin_in_days": "None",
+    "train_years": "all",
+    "clim_years": 20
+  },
+  "f2_pr_22": {
+    "margin_in_days": "None",
+    "train_years": "all",
+    "clim_years": 20
+  }
+}

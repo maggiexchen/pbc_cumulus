@@ -1,0 +1,26 @@
+{
+    "f1_pr_15": {
+        "first_lead": 15,
+        "last_lead": 15,
+        "margin_in_days": 35,
+        "days": 1
+    },
+    "f1_pr_22": {
+        "first_lead": 22,
+        "last_lead": 22,
+        "margin_in_days": 35,
+        "days": 1
+    },
+    "f2_pr_15": {
+        "first_lead": 15,
+        "last_lead": 15,
+        "margin_in_days": 35,
+        "days": 1
+    },
+    "f2_pr_22": {
+        "first_lead": 22,
+        "last_lead": 22,
+        "margin_in_days": 35,
+        "days": 1
+    }
+}

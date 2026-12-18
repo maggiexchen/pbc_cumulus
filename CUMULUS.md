@@ -71,6 +71,23 @@ Bias track:         cumuluspp ──► tuned_cumuluspp ──► proj_tuned_cum
 
 `tuner` and `projector` are generic steps. Their defaults still name ECMWF models, so pass the Cumulus model names explicitly.
 
+Horizons are `15` (week 3, days 15–21) and `22` (week 4, days 22–28); targets are `imerg-f1_pr` and `imerg-f2_pr`. Run order, per target and horizon:
+
+```
+python src/data/datasets/cumulus-cdf.py                       # once: data/cumulus-f{1,2}_pr.zarr
+python src/models/cumuluspp/bulk_batch_predict.py imerg-f1_pr 15 -t std_tune
+python src/models/cumuluspp/bulk_batch_predict.py imerg-f1_pr 15 -t std_tune -mo
+python src/models/tuner/batch_predict.py imerg-f1_pr 15 -mn cumuluspp -y 3 -t std_cumulus_test
+python src/models/perpp_cumulus/batch_predict.py imerg-f1_pr 15 -t std_cumulus_test
+python src/models/projector/batch_predict.py imerg-pr 15 -mn tuned_cumuluspp -sn tuned_cumuluspp_on_years3_marginNone -q 2 -t std_cumulus_test
+python src/models/projector/batch_predict.py imerg-pr 15 -mn perpp_cumulus -sn perpp_cumulus-yearsall_marginNone_clim20 -q 2 -t std_cumulus_test
+python src/models/pbc_cumulus/bulk_batch_predict.py imerg-f1_pr 15 -t std_cumulus_test
+```
+
+The projector handles f1 and f2 together, so run it after both targets.
+
+IMERG is treated as arriving 1 day late (`get_measurement_lag`): IMERG Late is released about half a day after the fact, so models only see a week's IMERG 8 days after it starts, as in real time.
+
 ## Years
 
 - Test years: 2021–2024.

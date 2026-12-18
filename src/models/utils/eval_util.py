@@ -68,6 +68,7 @@ def get_target_dates(date_str="std_test", horizon=None):
         "std_msn" MSN forecast and reforecast dates in 2016-2024 inclusive,
         "std_msn_forecast" MSN forecast dates corresponding to issuance dates in 2024,
         "std_aifs_forecast" AIFS forecast target dates in 2025,
+        "std_cumulus_test" targets of daily issuance dates in 2021-2024 inclusive,
         "std_contest" Mondays from 20250814-20250817 inclusive as in the AIWQ contest,
         or a string with comma-separated dates in YYYYMMDD format
         (e.g., '20170101,20170102,20180309'))
@@ -178,6 +179,12 @@ def get_target_dates(date_str="std_test", horizon=None):
         # Include all odd dates in 2025 except for 31sts
         issuance_dates = pd.date_range(start='2025-01-01', end='2025-12-31', freq='D')
         issuance_dates = issuance_dates[(issuance_dates.day % 2 != 0) & (issuance_dates.day != 31)].to_pydatetime()
+        # Add horizon offset to get target dates
+        target_dates = [timedelta(days=int(horizon)-1) + date for date in issuance_dates]
+        return target_dates
+    elif date_str == "std_cumulus_test":
+        # Models predict only the dates that have a Cumulus hindcast (every other day)
+        issuance_dates = pd.date_range(start='2021-01-01', end='2024-12-31', freq='D').to_pydatetime()
         # Add horizon offset to get target dates
         target_dates = [timedelta(days=int(horizon)-1) + date for date in issuance_dates]
         return target_dates
