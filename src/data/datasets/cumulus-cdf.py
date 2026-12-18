@@ -19,9 +19,9 @@
 Turns Cumulus weekly hindcast members into IMERG tercile probabilities, saved as
 cumulus-f1_pr and cumulus-f2_pr with fk_pr(issuance_date, lead, latitude, longitude).
 
-fk is the fraction of members below IMERG tercile k for the target week. Lead 15 is week 3
-(days 15-21) and lead 22 is week 4 (days 22-28); the week starts on issuance_date + lead - 1.
-The grid and the dry threshold are the same as in imerg-cdf.py.
+fk is the fraction of members strictly below IMERG tercile k for the target week, NaN only
+where a member or the tercile is missing; no dry floor or mask, as in imerg-cdf.py. Lead 15 is
+week 3 (days 15-21) and lead 22 is week 4 (days 22-28); the week starts on issuance_date + lead - 1.
 
 Example usage:
   python src/data/datasets/cumulus-cdf.py [--input <zarr>] [--overwrite]
@@ -38,7 +38,6 @@ DEFAULT_INPUT = ("/mnt/postprocessing/gratis-czajkowski-era5/0p25/weekly/"
 INPUT_VARIABLE = "total_precipitation_7d_acc_imerg"
 MEASUREMENT = "pr"
 WEEKS = [3, 4]
-DRY_THRESHOLD = 1.0  # mm per week; must match imerg-cdf.py
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--input", default=DEFAULT_INPUT, help="Cumulus weekly hindcast zarr")
@@ -94,20 +93,17 @@ for start in range(0, len(init_times), args.batch_size):
     print(f"Issuance dates {batch[0]:%Y-%m-%d} to {batch[-1]:%Y-%m-%d}")
     tic()
     members = cumulus.sel(init_time=batch).load()
-    members = members.where(~(members < DRY_THRESHOLD), 0)
     out = {label: [] for label in labels}
     for w in WEEKS:
         week_members = members.sel(week=w, drop=True)
         # Tercile of each issuance date's target week, indexed by issuance date
         week_terciles = terciles.sel(time=batch + pd.Timedelta(days=(w - 1) * 7))
         week_terciles = week_terciles.assign_coords(time=batch).rename(time="init_time")
-        dry_mask = week_terciles.isel(quantile=-1, drop=True) < DRY_THRESHOLD
         complete = week_members.notnull().all("ensemble_member")
         for k, label in enumerate(labels):
             tercile = week_terciles.isel(quantile=k, drop=True)
-            tercile = tercile.where(~(tercile < DRY_THRESHOLD), 0)
             fk = (week_members < tercile).mean("ensemble_member").astype("float32")
-            fk = fk.where(complete & tercile.notnull() & ~dry_mask)
+            fk = fk.where(complete & tercile.notnull())
             out[label].append(fk)
     for label in labels:
         fk = xr.concat(out[label], dim=xr.DataArray(lead_coord, dims="lead", name="lead"))
@@ -119,7 +115,7 @@ for start in range(0, len(init_times), args.batch_size):
             source=args.input,
             lead_convention="target week starts on issuance_date + lead - 1 day; "
                             "lead 15 = week 3 (days 15-21), lead 22 = week 4 (days 22-28)",
-            dry_threshold=f"{DRY_THRESHOLD} mm per week, as imerg-cdf.py",
+            missing="NaN only where a member or the tercile is missing; no dry floor or mask",
         )
         for var in ds.variables.values():
             var.encoding = {}
