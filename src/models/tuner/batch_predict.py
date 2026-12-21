@@ -233,7 +233,7 @@ if __name__ == "__main__":
         src_file = file_template.format(model_name, model_selected_submodel, target_date_str)
         dst_file = file_template.format(output_model_name, submodel_name, target_date_str)
         src_file_exists = os.path.exists(src_file)
-        dst_file_exists = os.path.islink(dst_file)
+        dst_file_exists = os.path.isfile(dst_file)
 
         if skip_existing and dst_file_exists:
             printf(f"Forecasts already exist for target date {target_date_str}; skipping")
@@ -246,7 +246,11 @@ if __name__ == "__main__":
             tic()
             #if target_date_obj > last_train_date:
             printf(f"Saving predictions")
-            symlink(src_file, dst_file, use_abs_path=True)
+            #symlink(src_file, dst_file, use_abs_path=True)
+            # Copy rather than symlink: links not reliable on Azure blob mounts
+            if os.path.lexists(dst_file):
+                os.remove(dst_file)
+            shutil.copyfile(src_file, dst_file)
             toc()
             # if target_date_obj in gt.index:
             #     printf(f"Calculating latitude-weighted rmse")
