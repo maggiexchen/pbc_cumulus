@@ -1,0 +1,24 @@
+$schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
+experiment_name: pbc-cumulus-smoke-test
+
+# One-date smoke test of cumuluspp and perpp_cumulus (imerg-f1_pr, week 3). Submit with
+#   make create-job file=azureml/smoke_test.yaml datastore=italynorthdata path=postprocessing/pbc
+code: /tmp/pbc_cumulus/azureml-job-context/
+
+# data/, models/ and eval/ point at the PBC folders, as in the docker session.
+command: >-
+  ln -s ${{outputs.azureml}}/data data
+  && ln -s ${{outputs.azureml}}/models models
+  && ln -s ${{outputs.azureml}}/eval eval
+  && nproc && free -g && export PYTHONPATH=src
+  && date && python src/models/cumuluspp/batch_predict.py imerg-f1_pr 15 -t 20210115 -y 20
+  ; date && python src/models/perpp_cumulus/batch_predict.py imerg-f1_pr 15 -t 20210115
+  ; date && find models -name "*20210115.nc"
+
+compute: azureml:A100x1-LP-Italy
+environment: azureml:pbc-cumulus@latest
+
+outputs:
+  azureml:
+    type: uri_folder
+    mode: rw_mount

@@ -1,0 +1,34 @@
+$schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
+experiment_name: pbc-cumulus-chain
+
+# Runs src/pipeline/run_pbc_cumulus.sh for one horizon (f1 and f2): raw cumulus, cumuluspp,
+# tuner, perpp, projectors, pbc_cumulus and their metrics. Submit one job per horizon with
+#
+#   make create-job file=azureml/pbc_cumulus_chain.yaml datastore=italynorthdata \
+#     path=postprocessing/pbc set="inputs.horizon=15"
+#
+# and the same with inputs.horizon=22. For a one-month test add inputs.target_dates=202101,
+# e.g. set="inputs.horizon=15 inputs.target_dates=202101".
+code: /tmp/pbc_cumulus/azureml-job-context/
+
+# data/, models/ and eval/ point at the PBC folders. The background loop logs memory use
+# every 5 minutes; the node has 216 GB and one perpp run peaks at about 120 GB.
+command: >-
+  ln -s ${{outputs.azureml}}/data data
+  && ln -s ${{outputs.azureml}}/models models
+  && ln -s ${{outputs.azureml}}/eval eval
+  ; (while true; do echo "MEM $(date +%T) $(free -g | awk '/Mem/{print $3}') GB used"; sleep 300; done) &
+  bash src/pipeline/run_pbc_cumulus.sh ${{inputs.horizon}} ${{inputs.target_dates}}
+
+compute: azureml:A100x1-LP-Italy
+environment: azureml:pbc-cumulus@latest
+
+inputs:
+  horizon: 15
+  target_dates: std_cumulus_test
+
+# The output path is set by `make create-job` from datastore= and path=.
+outputs:
+  azureml:
+    type: uri_folder
+    mode: rw_mount
