@@ -42,13 +42,16 @@ isolate-code-azureml:
 
 # Submit a job. Outputs go to azureml://datastores/<datastore>/paths/<path>, where
 # path defaults to the job name and datastore to OUTPUT_DATASTORE.
-#   make create-job file=azureml/<job>.yaml [job-name=] [datastore=] [path=] [compute=]
+#   make create-job file=azureml/<job>.yaml [job-name=] [datastore=] [path=] [compute=] [set=]
+# set= takes space-separated overrides, each passed to az as --set, e.g.
+#   set="inputs.horizon=22 inputs.target_dates=202101"
 .PHONY: create-job
 create-job: file=
 create-job: job-name=
 create-job: path=
 create-job: datastore=$(OUTPUT_DATASTORE)
 create-job: compute=
+create-job: set=
 create-job: isolate-code-azureml
 create-job:
 	@if [[ -z "$(file)" ]]; then echo "error: file= is required" >&2; exit 1; fi
@@ -74,5 +77,6 @@ create-job:
 		--set outputs.azureml.path=$${FINAL_PATH} \
 		--set name=$${FINAL_JOB_NAME} \
 		$(if $(compute),--set compute="$(compute)") \
+		$(foreach s,$(set),--set $(s)) \
 		--query "services.Studio.endpoint" --output tsv && \
 		echo "Azure ML job created successfully!"
