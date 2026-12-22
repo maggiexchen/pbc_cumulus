@@ -1,0 +1,31 @@
+$schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
+experiment_name: pbc-cumulus-eval
+
+# Runs src/pipeline/eval_pbc_cumulus.sh for one horizon: climatology, RPS and RPSS for raw
+# cumulus, the two projected tracks and pbc_cumulus, and their comparison on common dates.
+# Run after azureml/pbc_cumulus_chain.yaml has finished for that horizon. Submit with
+#
+#   make create-job file=azureml/eval_pbc_cumulus.yaml datastore=italynorthdata \
+#     path=postprocessing/pbc set="inputs.horizon=15"
+#
+# and the same with inputs.horizon=22.
+code: /tmp/pbc_cumulus/azureml-job-context/
+
+command: >-
+  ln -s ${{outputs.azureml}}/data data
+  && ln -s ${{outputs.azureml}}/models models
+  && ln -s ${{outputs.azureml}}/eval eval
+  && bash src/pipeline/eval_pbc_cumulus.sh ${{inputs.horizon}} ${{inputs.target_dates}}
+
+compute: azureml:A100x1-LP-Italy
+environment: azureml:pbc-cumulus@latest
+
+inputs:
+  horizon: 15
+  target_dates: std_cumulus_test
+
+# The output path is set by `make create-job` from datastore= and path=.
+outputs:
+  azureml:
+    type: uri_folder
+    mode: rw_mount
