@@ -250,6 +250,11 @@ def get_measurement_variable(gt_id, shift=None):
         raise ValueError("Invalid gt_id " + gt_id)
 
 
+def get_num_levels(gt_id):
+    """Returns the number of probability levels f1..fq for gt_id: 2 for IMERG terciles, 4 for ERA5 quintiles."""
+    return 2 if gt_id.startswith("imerg") else 4
+
+
 def use_lsmask(gt_id):
     """Returns whether to apply data/lsmask.zarr for gt_id: not for IMERG (land and sea) or mslp."""
     if gt_id.startswith("imerg") or gt_id.endswith("mslp"):
