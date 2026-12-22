@@ -91,6 +91,7 @@ import xarray as xr
 from pathlib import Path
 from utils.data_io import save_to_zarr
 from models.utils.models_util import get_selected_submodel_name
+from models.utils.data_utils import get_num_levels
 
 if not isnotebook():
     # If notebook run as a script, parse command-line arguments
@@ -123,14 +124,16 @@ if submodel_name is None:
     submodel_name = get_selected_submodel_name(model_name, gt_id, horizon)
 task = f'{gt_id}_{horizon}'
 region_suffix = f"_{region}" if region is not None else ""
+# Number of probability levels: 2 for IMERG terciles (f1, f2), 4 for ERA5 quintiles
+num_levels = get_num_levels(gt_id)
 
 
 # %%
 def get_prob_ds(gt_id):
-    '''Get the names of the quintile datasets based on the deterministic gt_id.'''
+    '''Get the names of the probability-level datasets (quintiles or terciles) based on the deterministic gt_id.'''
     dataset = gt_id.split('-')[0]
     target_variable = gt_id.split('-')[1]
-    return [f"{dataset}-f{q}_{target_variable}_{horizon}" for q in range(1, 5)]
+    return [f"{dataset}-f{q}_{target_variable}_{horizon}" for q in range(1, num_levels + 1)]
 
 def get_rps(model_name, submodel_name):
     '''Calculate the RPS over time and quintile for the specific model and submodel.'''
@@ -138,7 +141,7 @@ def get_rps(model_name, submodel_name):
     prob_ds = get_prob_ds(gt_id)
 
     # Get all metric files for each quintile
-    for q in range(1, 5):
+    for q in range(1, num_levels + 1):
         mse_file = f"eval/metrics/{model_name}/submodel_forecasts/{submodel_name}/{prob_ds[q-1]}/wtd_mse{region_suffix}-{prob_ds[q-1]}-{target_dates}.zarr"
         if os.path.exists(mse_file):
             mse_ds = xr.open_zarr(mse_file)

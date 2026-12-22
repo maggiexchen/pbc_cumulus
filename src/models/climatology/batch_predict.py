@@ -17,7 +17,9 @@
 # %%
 """
 Climatology prediction
-will always predict k/5 for the kth quintile
+will always predict k/5 for the kth quintile (ERA5), or k/3 for the kth tercile (IMERG)
+
+  python src/models/climatology/batch_predict.py imerg-f1_pr 15 -t std_cumulus_test
 
 Example usages:
   python src/models/climatology/batch_predict.py era5-f1_tas 19 -t std_test
@@ -71,7 +73,7 @@ import numpy as np
 import xarray as xr
 from datetime import datetime, timedelta
 from pathlib import Path
-from models.utils.data_utils import get_measurement_variable
+from models.utils.data_utils import get_measurement_variable, get_num_levels
 from models.utils.general_util import printf, tic, toc
 from models.utils.experiments_util import get_start_delta
 from models.utils.eval_util import get_target_dates, mean_rmse_to_score
@@ -107,8 +109,8 @@ Process model parameters
 task = f'{gt_id}_{horizon}'
 measurement_variable = get_measurement_variable(gt_id) # e.g. "f1_tas" or "F95_pr"
 if measurement_variable.startswith("f"):
-    # Compute quantile from quintile number
-    quantile = int(measurement_variable.split("_")[0].replace("f", "")) / 5.0 
+    # Compute quantile from quintile (ERA5) or tercile (IMERG) number
+    quantile = int(measurement_variable.split("_")[0].replace("f", "")) / (get_num_levels(gt_id) + 1.0)
 elif measurement_variable.startswith("F"):
     # Compute quantile from percentile
     quantile = int(measurement_variable.split("_")[0].replace("F", "")) / 100.0
@@ -123,8 +125,13 @@ submodel_name = "climatology"
 
 # Construct preds dataset to fill in for each target date
 # Prediction = quantile value for all locations
-lats = np.arange(-90, 91.5, 1.5)
-lons = np.arange(0, 360, 1.5)
+if gt_id.startswith("imerg"):
+    # IMERG targets live on the PBC Africa grid of the IMERG terciles
+    grid = load_data("imerg-terciles")
+    lats, lons = grid.latitude.values, grid.longitude.values
+else:
+    lats = np.arange(-90, 91.5, 1.5)
+    lons = np.arange(0, 360, 1.5)
 preds_template = xr.DataArray(
     np.full((len(lats), len(lons)), quantile),
     dims=["latitude", "longitude"],
