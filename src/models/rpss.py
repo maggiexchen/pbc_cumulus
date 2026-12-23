@@ -100,6 +100,9 @@ if not isnotebook():
     parser.add_argument('--target_dates', '-t', default='std_test')
     parser.add_argument('--model_name', '-mn', default=None)
     parser.add_argument('--submodel_name', '-sn', default=None)
+    parser.add_argument('--metric_suffix', '-ms', default="",
+                        help="suffix of the wtd_mse scores to use, e.g. _w0p25 or _lower_w0p25 from batch_metrics.py -w; "
+                             "the RPS files get the same suffix (default: none, the standard dry mask)")
     parser.add_argument('--region', '-r', default=None,
                     help="Region name (choices: 'us', 'europe', 'east_asia', 'middle_east', 'central_america', 'south_america_nh', 'south_america_sh', 'north_africa', 'southern_africa', 'australia', 'maritime_continent', 'india', 'northern_hemisphere', 'southern_hemisphere')")
     args, opt = parser.parse_known_args()
@@ -111,6 +114,7 @@ if not isnotebook():
     model_name = args.model_name
     submodel_name = args.submodel_name
     region = args.region
+    metric_suffix = args.metric_suffix
 else:
     # Otherwise, specify arguments interactively
     gt_id = "era5-tas"
@@ -119,6 +123,7 @@ else:
     model_name = 'proj_perpp_ecmwf'
     submodel_name = 'proj_perpp_ecmwf-yearsall_marginNone_clim20'
     region = None
+    metric_suffix = ""
 
 if submodel_name is None:
     submodel_name = get_selected_submodel_name(model_name, gt_id, horizon)
@@ -142,10 +147,10 @@ def get_rps(model_name, submodel_name):
 
     # Get all metric files for each quintile
     for q in range(1, num_levels + 1):
-        mse_file = f"eval/metrics/{model_name}/submodel_forecasts/{submodel_name}/{prob_ds[q-1]}/wtd_mse{region_suffix}-{prob_ds[q-1]}-{target_dates}.zarr"
+        mse_file = f"eval/metrics/{model_name}/submodel_forecasts/{submodel_name}/{prob_ds[q-1]}/wtd_mse{metric_suffix}{region_suffix}-{prob_ds[q-1]}-{target_dates}.zarr"
         if os.path.exists(mse_file):
             mse_ds = xr.open_zarr(mse_file)
-            all_mse.append(mse_ds['wtd_mse'])
+            all_mse.append(mse_ds[f'wtd_mse{metric_suffix}'])
         else:
             raise FileNotFoundError(f"Metrics file {mse_file} does not exist.")
 
@@ -169,7 +174,7 @@ else:
     # Get Climatology RPS
     clim_model_name = 'climatology'
     clim_submodel_name = 'climatology'
-    clim_rps_path = f"eval/metrics/{clim_model_name}/submodel_forecasts/{clim_submodel_name}/{task}/rps{region_suffix}-{task}-{target_dates}.zarr"
+    clim_rps_path = f"eval/metrics/{clim_model_name}/submodel_forecasts/{clim_submodel_name}/{task}/rps{metric_suffix}{region_suffix}-{task}-{target_dates}.zarr"
 
     if os.path.exists(clim_rps_path):
         print(f"Loading climatology RPS series from {clim_rps_path}")
@@ -196,7 +201,7 @@ else:
     rpss_value = 1 - model_rps_mean / clim_rps_mean
 
 # Save model RPS and RPSS
-output_path = f"eval/metrics/{model_name}/submodel_forecasts/{submodel_name}/{task}/rps{region_suffix}-{task}-{target_dates}.zarr"
+output_path = f"eval/metrics/{model_name}/submodel_forecasts/{submodel_name}/{task}/rps{metric_suffix}{region_suffix}-{task}-{target_dates}.zarr"
 
 
 output_ds = xr.Dataset({
@@ -205,4 +210,4 @@ output_ds = xr.Dataset({
 })
 save_to_zarr(output_ds, Path(output_path))
 print(f"Saved {model_name} RPS{region_suffix} and RPSS{region_suffix} to {output_path}")
-print(f"RPSS{region_suffix} for {model_name}: {rpss_value:.4f}")
+print(f"RPSS{metric_suffix}{region_suffix} for {model_name}: {rpss_value:.4f}")

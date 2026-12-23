@@ -205,6 +205,14 @@ if __name__ == "__main__":
         # For metrics, 1 or more values expected => creates a list
         parser.add_argument("--metrics", '-m', nargs="+", type=str, default=['wtd_mse'], 
                             help="Space-separated list of error metrics to compute (e.g., 'wtd_mse', 'lat_lon_mse')")    
+        # Drizzle sensitivity: extra wtd_mse scores with wider dry masks (IMERG precipitation only)
+        parser.add_argument("--dry_thresholds", '-w', nargs="+", type=float, default=None,
+                            help="Dry thresholds W in mm/week (e.g. 0 0.1 0.25 0.5 1). For each W, also saves "
+                                 "wtd_mse[_lower]_w<W> with a wider dry mask (see --mask_type)")
+        parser.add_argument("--mask_type", '-mt', default="both", choices=["both", "lower"],
+                            help="'both': mask a cell when both terciles are <= W (PBC-style; W=0 is the default mask). "
+                                 "'lower': keep the default mask (both terciles 0) and, for the f1 term only, also mask "
+                                 "cells where the lower tercile is <= W, i.e. where 'below the lower tercile' is decided by drizzle")
         parser.add_argument('--region', '-r', default=None,
                     help="Region name (choices: 'us', 'europe', 'east_asia', 'middle_east', 'central_america', 'south_america_nh', 'south_america_sh', 'north_africa', 'southern_africa', 'australia', 'maritime_continent', 'india', 'northern_hemisphere', 'southern_hemisphere')")
         parser.add_argument('--model_name', '-mn', default=None)
@@ -216,6 +224,8 @@ if __name__ == "__main__":
         horizon = args.pos_vars[1]  # "19" or "26"
         target_dates = args.target_dates
         metrics = args.metrics
+        dry_thresholds = args.dry_thresholds
+        mask_type = args.mask_type
         region = args.region
         model_name = args.model_name
         submodel_name = args.submodel_name  
@@ -225,6 +235,8 @@ if __name__ == "__main__":
         horizon = "19"
         target_dates = "std_test" 
         metrics = ['wtd_mse']
+        dry_thresholds = None
+        mask_type = "both"
         region = None
         model_name = "perpp_ecmwf" 
         submodel_name = "perpp_ecmwf-yearsall_marginNone_clim20"  
@@ -300,8 +312,30 @@ if __name__ == "__main__":
             # Daily store; load only the target dates
             mask_dates = [d for d in target_date_objs if d in set(pd.to_datetime(quantiles.time.values))]
             quantiles = quantiles.sel(time=mask_dates)
-        zero_quintile_masks = (quantiles.load() == 0).all(dim="quantile")
+        quantiles = quantiles.load()
+        zero_quintile_masks = (quantiles == 0).all(dim="quantile")
         toc()
+
+    # Drizzle sensitivity: one extra dry mask, and one extra wtd_mse score, per threshold W
+    dry_masks = {}
+    if dry_thresholds:
+        if dataset != "imerg" or not gt_id.endswith("pr") or 'wtd_mse' not in metrics:
+            raise ValueError("--dry_thresholds needs an IMERG precipitation gt_id and the wtd_mse metric")
+        level = int(measurement_variable.split("_")[0].replace("f", ""))  # 1 for f1_pr, 2 for f2_pr
+        for w in dry_thresholds:
+            # Suffix without a dot, e.g. W=0.25 -> w0p25, so it is safe in file and variable names
+            w_str = f"{w:g}".replace(".", "p")
+            name = f"wtd_mse{'_lower' if mask_type == 'lower' else ''}_w{w_str}"
+            if mask_type == "both":
+                dry_masks[name] = (quantiles <= w).all(dim="quantile")
+            elif level == 1:
+                # f1 term: default mask plus cells whose lower tercile is <= W
+                dry_masks[name] = zero_quintile_masks | (quantiles.isel(quantile=0, drop=True) <= w)
+            else:
+                # f2 term: default mask only (both terciles 0)
+                dry_masks[name] = zero_quintile_masks
+            # Coverage cost of this W: share of cells (over all target dates) given zero weight
+            printf(f"{name}: masks {float(dry_masks[name].mean()) * 100:.1f}% of cell-dates")
     
     # Create error dfs; populate start_date column with target_date_strs
     metric_dfs = {}
@@ -321,6 +355,9 @@ if __name__ == "__main__":
         metric_dfs[metric].index.name = 'time'
         if metric == 'wtd_mse':
             base_weights = None
+            for name in dry_masks:
+                metric_dfs[name] = pd.Series(name=name, index=target_date_objs, dtype=np.float64)
+                metric_dfs[name].index.name = 'time'
         if 'skill' in metric or 'anom' in metric:
             # Load climatology
             printf('Loading climatology and replacing start date with month-day')
@@ -410,6 +447,12 @@ if __name__ == "__main__":
                 # For other variables, weights stay constant
                 weights = base_weights
             metric_dfs['wtd_mse'].loc[target_date_obj] = get_wtd_mse(preds.values, gt_sel.values, weights)
+            for name, dry_mask in dry_masks.items():
+                dry_mask = dry_mask.sel(time=np.datetime64(target_date_obj))
+                if region is not None:
+                    dry_mask = subset_region(dry_mask, bbox)
+                metric_dfs[name].loc[target_date_obj] = get_wtd_mse(
+                    preds.values, gt_sel.values, base_weights * (~dry_mask.values))
         if 'mse' in metrics:
             metric_dfs['mse'].loc[target_date_obj] = get_mse(preds.values, gt_sel.values)
         if 'rmse' in metrics or 'score' in metrics:
