@@ -8,14 +8,15 @@ experiment_name: pbc-cumulus-eval
 #   make create-job file=azureml/eval_pbc_cumulus.yaml datastore=italynorthdata \
 #     path=postprocessing/pbc set="inputs.horizon=15"
 #
-# and the same with inputs.horizon=22.
+# and the same with inputs.horizon=22. For the drizzle (W) sensitivity instead, add
+# inputs.mode=drizzle, e.g. set="inputs.horizon=15 inputs.mode=drizzle".
 code: /tmp/pbc_cumulus/azureml-job-context/
 
 command: >-
   ln -s ${{outputs.azureml}}/data data
   && ln -s ${{outputs.azureml}}/models models
   && ln -s ${{outputs.azureml}}/eval eval
-  && bash src/pipeline/eval_pbc_cumulus.sh ${{inputs.horizon}} ${{inputs.target_dates}}
+  && bash src/pipeline/eval_pbc_cumulus.sh ${{inputs.horizon}} ${{inputs.target_dates}} ${{inputs.mode}}
 
 compute: azureml:A100x1-LP-Italy
 environment: azureml:pbc-cumulus@latest
@@ -23,6 +24,7 @@ environment: azureml:pbc-cumulus@latest
 inputs:
   horizon: 15
   target_dates: std_cumulus_test
+  mode: standard
 
 # The output path is set by `make create-job` from datastore= and path=.
 outputs:
